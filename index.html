@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+    <title>Dostęp</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <style id="gate-style">
+      *, *::before, *::after { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        background: #f8fafc;
+        color: #0f172a;
+        min-height: 100vh;
+        -webkit-font-smoothing: antialiased;
+      }
+      .gate-wrap {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+      }
+      .gate-card {
+        width: 100%;
+        max-width: 360px;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 20px;
+        padding: 24px;
+        box-shadow: 0 18px 36px -18px rgba(15, 23, 42, 0.14);
+      }
+      .gate-input-row {
+        position: relative;
+        display: flex;
+        align-items: center;
+      }
+      .gate-input {
+        width: 100%;
+        padding: 11px 68px 11px 14px;
+        border: 1.5px solid #cbd5e1;
+        border-radius: 12px;
+        font-size: 14px;
+        font-family: inherit;
+        color: #0f172a;
+        background: #f8fafc;
+        outline: none;
+        transition: border-color 0.15s, background-color 0.15s;
+      }
+      .gate-input:focus {
+        border-color: #334155;
+        background: #ffffff;
+      }
+      .gate-toggle {
+        position: absolute;
+        right: 10px;
+        border: 0;
+        background: #e2e8f0;
+        color: #334155;
+        font-size: 11px;
+        font-weight: 700;
+        padding: 5px 8px;
+        border-radius: 7px;
+        cursor: pointer;
+      }
+      .gate-remember {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 12px;
+        font-size: 12px;
+        color: #475569;
+        cursor: pointer;
+        user-select: none;
+      }
+      .gate-btn {
+        margin-top: 14px;
+        width: 100%;
+        border: 0;
+        border-radius: 12px;
+        padding: 11px 16px;
+        background: #0f172a;
+        color: #ffffff;
+        font-size: 13.5px;
+        font-weight: 700;
+        font-family: inherit;
+        cursor: pointer;
+        transition: background-color 0.15s, opacity 0.15s;
+      }
+      .gate-btn:hover:not(:disabled) { background: #1e293b; }
+      .gate-btn:disabled { opacity: 0.6; cursor: wait; }
+      .gate-error {
+        margin-top: 12px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: #fff1f2;
+        border: 1px solid #fecdd3;
+        color: #be123c;
+        font-size: 12px;
+        font-weight: 600;
+        display: none;
+      }
+      .gate-error.visible { display: block; }
+      @keyframes shake {
+        0%, 100% { transform: translateX(0); }
+        25% { transform: translateX(-6px); }
+        75% { transform: translateX(6px); }
+      }
+      .shake { animation: shake 0.28s ease-in-out; }
+    </style>
+  </head>
+  <body>
+    <div id="gate-root" class="gate-wrap">
+      <div id="gate-card" class="gate-card">
+        <form id="unlock-form" autocomplete="off">
+          <div class="gate-input-row">
+            <input
+              id="gate-password"
+              class="gate-input"
+              type="password"
+              placeholder="Hasło"
+              aria-label="Hasło"
+              required
+              autofocus
+            />
+            <button id="toggle-vis" class="gate-toggle" type="button">Pokaż</button>
+          </div>
+
+          <label class="gate-remember">
+            <input id="gate-remember" type="checkbox" />
+            <span>Zapamiętaj na tym urządzeniu</span>
+          </label>
+
+          <button id="gate-submit" class="gate-btn" type="submit">Odblokuj</button>
+          <div id="gate-error" class="gate-error" role="alert"></div>
+        </form>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        var SALT_B64 = 'nxQkGlAt9r+Ly3qBdzGB+Q==';
+        var ITERATIONS = 600000;
+        var ACTIVE_V = 'e2d9422535b6';
+        var STORAGE_KEY = 'unlock_k_9f14241a502d';
+
+        var form = document.getElementById('unlock-form');
+        var input = document.getElementById('gate-password');
+        var toggleBtn = document.getElementById('toggle-vis');
+        var rememberBox = document.getElementById('gate-remember');
+        var submitBtn = document.getElementById('gate-submit');
+        var errorEl = document.getElementById('gate-error');
+        var cardEl = document.getElementById('gate-card');
+
+        function b64ToBytes(b64) {
+          var bin = atob(b64);
+          var out = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+          return out;
+        }
+
+        function bytesToB64(bytes) {
+          var bin = '';
+          for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+          return btoa(bin);
+        }
+
+        function showError(msg) {
+          errorEl.textContent = msg;
+          errorEl.classList.add('visible');
+          cardEl.classList.remove('shake');
+          void cardEl.offsetWidth;
+          cardEl.classList.add('shake');
+        }
+
+        function clearStoredKeys() {
+          try { sessionStorage.removeItem(STORAGE_KEY); } catch (e) {}
+          try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+        }
+
+        function pruneLegacyStorageKeys(store) {
+          try {
+            var toRemove = [];
+            for (var i = 0; i < store.length; i++) {
+              var k = store.key(i);
+              if (k && k.indexOf('unlock_k_') !== -1 && k !== STORAGE_KEY) {
+                toRemove.push(k);
+              }
+            }
+            for (var j = 0; j < toRemove.length; j++) {
+              store.removeItem(toRemove[j]);
+            }
+          } catch (e) {}
+        }
+
+        if (typeof sessionStorage !== 'undefined') pruneLegacyStorageKeys(sessionStorage);
+        if (typeof localStorage !== 'undefined') pruneLegacyStorageKeys(localStorage);
+
+        if (!window.crypto || !window.crypto.subtle) {
+          showError('Ta przeglądarka wymaga bezpiecznego połączenia (HTTPS lub localhost), aby uruchomić szyfrowanie WebCrypto.');
+          submitBtn.disabled = true;
+          return;
+        }
+
+        toggleBtn.addEventListener('click', function () {
+          var isPw = input.type === 'password';
+          input.type = isPw ? 'text' : 'password';
+          toggleBtn.textContent = isPw ? 'Ukryj' : 'Pokaż';
+        });
+
+        async function deriveRawBytesFromPassword(password) {
+          var enc = new TextEncoder();
+          var baseKey = await window.crypto.subtle.importKey(
+            'raw',
+            enc.encode(password),
+            'PBKDF2',
+            false,
+            ['deriveBits']
+          );
+          var bits = await window.crypto.subtle.deriveBits(
+            {
+              name: 'PBKDF2',
+              salt: b64ToBytes(SALT_B64),
+              iterations: ITERATIONS,
+              hash: 'SHA-256',
+            },
+            baseKey,
+            256
+          );
+          return new Uint8Array(bits);
+        }
+
+        async function fetchEncryptedAppBuffer() {
+          var appUrl = new URL(
+            './assets/app.enc.bin?v=' + encodeURIComponent(ACTIVE_V) + '&t=' + Date.now(),
+            window.location.href
+          ).href;
+          var res = await fetch(appUrl, { cache: 'no-store' });
+          if (!res.ok) {
+            var httpErr = new Error('Błąd pobierania danych (HTTP ' + res.status + ').');
+            httpErr.isHttp = true;
+            throw httpErr;
+          }
+          return await res.arrayBuffer();
+        }
+
+        async function decryptAndMountApp(rawBytes, encryptedBuf, persistMode) {
+          var cryptoKey = await window.crypto.subtle.importKey(
+            'raw',
+            rawBytes,
+            { name: 'AES-GCM' },
+            false,
+            ['decrypt']
+          );
+
+          var iv = new Uint8Array(encryptedBuf, 0, 12);
+          var ciphertext = new Uint8Array(encryptedBuf, 12);
+
+          var decryptedBuf = await window.crypto.subtle.decrypt(
+            { name: 'AES-GCM', iv: iv },
+            cryptoKey,
+            ciphertext
+          );
+
+          var cssLen = new DataView(decryptedBuf).getUint32(0, false);
+          var decoder = new TextDecoder();
+          var cssText = decoder.decode(new Uint8Array(decryptedBuf, 4, cssLen));
+          var jsText = decoder.decode(new Uint8Array(decryptedBuf, 4 + cssLen));
+
+          if (persistMode === 'local') {
+            try { localStorage.setItem(STORAGE_KEY, bytesToB64(rawBytes)); } catch (e) {}
+            try { sessionStorage.setItem(STORAGE_KEY, bytesToB64(rawBytes)); } catch (e) {}
+          } else if (persistMode === 'session') {
+            try { sessionStorage.setItem(STORAGE_KEY, bytesToB64(rawBytes)); } catch (e) {}
+          }
+
+          window.__APP_CRYPTO_KEY__ = cryptoKey;
+          window.__APP_ENCRYPTED_ASSETS__ = true;
+          window.__APP_ASSET_V__ = ACTIVE_V;
+          window.__APP_LOCK__ = function () {
+            try {
+              if (typeof window.__APP_REVOKE_ASSETS__ === 'function') {
+                window.__APP_REVOKE_ASSETS__();
+              }
+            } catch (e) {}
+            clearStoredKeys();
+            window.__APP_CRYPTO_KEY__ = undefined;
+            window.location.reload();
+          };
+
+          var gateStyle = document.getElementById('gate-style');
+          if (gateStyle) gateStyle.remove();
+
+          var appStyle = document.createElement('style');
+          appStyle.textContent = cssText;
+          document.head.appendChild(appStyle);
+
+          document.body.className = 'bg-slate-50 text-slate-900 antialiased selection:bg-teal-200 selection:text-teal-950';
+          document.body.innerHTML = '<div id="root"></div>';
+
+          var appScript = document.createElement('script');
+          appScript.type = 'module';
+          appScript.textContent = jsText;
+          document.body.appendChild(appScript);
+        }
+
+        async function unlockWithRawKeyBytes(rawBytes, persistMode) {
+          var encryptedBuf = await fetchEncryptedAppBuffer();
+          await decryptAndMountApp(rawBytes, encryptedBuf, persistMode);
+        }
+
+        async function syncRemoteMetaIfChanged() {
+          try {
+            var metaUrl = new URL('./assets/app.meta?t=' + Date.now(), window.location.href).href;
+            var res = await fetch(metaUrl, { cache: 'no-store' });
+            if (!res.ok) return false;
+            var meta = await res.json();
+            if (!meta || typeof meta.s !== 'string' || typeof meta.i !== 'number') return false;
+            var changed = meta.s !== SALT_B64 || meta.i !== ITERATIONS;
+            if (typeof meta.v === 'string' && meta.v) {
+              ACTIVE_V = meta.v;
+            }
+            if (changed) {
+              SALT_B64 = meta.s;
+              ITERATIONS = meta.i;
+              var bytes = b64ToBytes(SALT_B64);
+              var hex = '';
+              for (var k = 0; k < Math.min(6, bytes.length); k++) {
+                hex += ('0' + bytes[k].toString(16)).slice(-2);
+              }
+              STORAGE_KEY = 'unlock_k_' + hex;
+            }
+            return changed;
+          } catch (e) {
+            return false;
+          }
+        }
+
+        form.addEventListener('submit', async function (e) {
+          e.preventDefault();
+          var pw = input.value;
+          if (!pw) {
+            showError('Wpisz hasło.');
+            return;
+          }
+          errorEl.classList.remove('visible');
+          submitBtn.disabled = true;
+          submitBtn.textContent = 'Odszyfrowywanie…';
+
+          var persistMode = rememberBox.checked ? 'local' : 'session';
+          var cachedBuf = null;
+          try {
+            cachedBuf = await fetchEncryptedAppBuffer();
+            var rawBytes = await deriveRawBytesFromPassword(pw);
+            await decryptAndMountApp(rawBytes, cachedBuf, persistMode);
+          } catch (err) {
+            if (!err || !err.isHttp) {
+              // 1. Sprawdź przypadek wklejenia hasła z wiodącymi/końcowymi spacjami
+              if (pw.trim() && pw.trim() !== pw && cachedBuf) {
+                try {
+                  var trimmedBytes = await deriveRawBytesFromPassword(pw.trim());
+                  await decryptAndMountApp(trimmedBytes, cachedBuf, persistMode);
+                  return;
+                } catch (e2) {}
+              }
+              // 2. Fallback na zcache'owany index.html ze starą solą: pobierz świeże app.meta i ponów
+              if (cachedBuf && (await syncRemoteMetaIfChanged())) {
+                try {
+                  var freshBytes = await deriveRawBytesFromPassword(pw);
+                  await decryptAndMountApp(freshBytes, cachedBuf, persistMode);
+                  return;
+                } catch (e3) {
+                  if (pw.trim() && pw.trim() !== pw) {
+                    try {
+                      var freshTrimmed = await deriveRawBytesFromPassword(pw.trim());
+                      await decryptAndMountApp(freshTrimmed, cachedBuf, persistMode);
+                      return;
+                    } catch (e4) {}
+                  }
+                }
+              }
+            }
+            clearStoredKeys();
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Odblokuj';
+            showError(err && err.isHttp ? err.message : 'Nieprawidłowe hasło.');
+            input.select();
+          }
+        });
+
+        // Auto-unlock z sessionStorage/localStorage (bez przechowywania hasła)
+        (async function tryAutoUnlock() {
+          var saved = null;
+          try { saved = sessionStorage.getItem(STORAGE_KEY) || localStorage.getItem(STORAGE_KEY); } catch (e) {}
+          if (!saved) return;
+          submitBtn.disabled = true;
+          submitBtn.textContent = 'Wczytywanie…';
+          try {
+            await unlockWithRawKeyBytes(b64ToBytes(saved), 'none');
+          } catch (e) {
+            clearStoredKeys();
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Odblokuj';
+          }
+        })();
+      })();
+    </script>
+  </body>
+</html>
